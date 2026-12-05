@@ -1,9 +1,12 @@
 """引擎行为测试：两条快进路径必须留下相同的库存与开门状态。"""
 
+import json
+import os
+import tempfile
 import unittest
 
 from nightmarket.engine import Engine
-from nightmarket.saveio import load
+from nightmarket.saveio import load, save
 
 SAVE = "saves/night-market.json"
 COPY = "scenarios/no-storm-copy.json"
@@ -12,6 +15,18 @@ COPY = "scenarios/no-storm-copy.json"
 def fresh(path=SAVE):
     _, model, engine, objective, _ = load(path)
     return model, engine, objective
+
+
+def roundtrip(engine, objective, meta, raw):
+    """把当前引擎写成临时存档再读回，模拟关闭游戏后从快照继续。"""
+    fd, path = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    try:
+        save(path, raw, engine, objective, meta)
+        _, _, reloaded, _, _ = load(path)
+    finally:
+        os.unlink(path)
+    return reloaded
 
 
 def signature(engine: Engine) -> dict:
@@ -74,6 +89,82 @@ class MidnightSpan(unittest.TestCase):
         self.assertEqual(tea.restock_count, 1, "茶饮 24:00 闭店一晚应只闭店一次")
         close_events = [e for e in engine.ledger if e.kind == "CLOSE" and e.stall_id == "bbq"]
         self.assertEqual(len(close_events), 1)
+
+
+class SaveReloadAtOpen(unittest.TestCase):
+    """读档恰逢开门：快照只存 is_open，必须从模型补算缺失的开门事件。"""
+
+    def _reload_at(self, target):
+        raw, _, engine, objective, meta = load(SAVE)
+        engine.replay_to(target)
+        return roundtrip(engine, objective, meta, raw)
+
+    def test_reload_at_tea_open_does_not_duplicate_restock(self):
+        """第0日 17:00 茶饮开门时读档，继续到第4日应和整段不读档完全一致。
+
+        这是原先补货次数首次出错的时刻：账本为空，闭店找不到营业起点。
+        """
+        reloaded = self._reload_at(17 * 60)
+        reloaded.jump_to(4 * 1440)
+        _, _, reference, _, _ = load(SAVE)
+        reference.jump_to(4 * 1440)
+        self.assertEqual(signature(reloaded), signature(reference))
+
+    def test_reload_before_open_matches_reload_at_open(self):
+        """开门前一刻读档与开门时读档，第二天货架库存完全相同。"""
+        def run_at(target):
+            engine = self._reload_at(target)
+            steps = (2 * 1440 + 12 * 60 - engine.now) // 60
+            for _ in range(steps):
+                engine.advance_hour()
+            return {sid: (st.inventory, st.restock_count)
+                    for sid, st in engine.states.items()}
+
+        before = run_at(17 * 60 - 1)
+        at = run_at(17 * 60)
+        self.assertEqual(before, at, "开门前/开门时读档的第二天货架不一致")
+        # 相邻正常情形：第0晚各摊位都补过一次货，库存回到容量
+        self.assertEqual(before["tea"], (30, 1))
+        self.assertEqual(before["bbq"], (40, 1))
+
+    def test_reload_is_idempotent(self):
+        """连续多次读档不应吞掉或重复计入补货。"""
+        raw, _, engine, objective, meta = load(SAVE)
+        engine.replay_to(17 * 60)
+        for _ in range(3):
+            engine = roundtrip(engine, objective, meta, raw)
+        engine.jump_to(4 * 1440)
+        _, _, reference, _, _ = load(SAVE)
+        reference.jump_to(4 * 1440)
+        self.assertEqual(signature(engine), signature(reference))
+
+    def test_midnight_stall_still_closes_once_after_reload(self):
+        """跨午夜摊位在读档后快进，仍是一晚一次闭店/补货/结算。"""
+        reloaded = self._reload_at(18 * 60)
+        reloaded.jump_to(2 * 1440 + 16 * 60)
+        self.assertEqual(reloaded.states["bbq"].restock_count, 1)
+        self.assertEqual(reloaded.states["bbq"].settle_count, 1)
+        self.assertEqual(reloaded.states["tea"].restock_count, 1)
+        self.assertEqual(reloaded.states["tea"].settle_count, 1)
+
+    def test_next_day_legit_restock_not_swallowed(self):
+        """读档在开门时刻后，第二天合法的补货必须照常发生。"""
+        reloaded = self._reload_at(18 * 60)
+        reloaded.jump_to(2 * 1440 + 15 * 60)  # 第2日 15:00，第1晚暴雨之前
+        # 第0晚各摊补一次，第1晚被暴雨取消，第2晚尚未闭店
+        self.assertEqual(reloaded.states["bbq"].restock_count, 1)
+        self.assertEqual(reloaded.states["tea"].restock_count, 1)
+        self.assertEqual(reloaded.states["noodle"].restock_count, 1)
+
+    def test_plain_fast_forward_is_still_correct(self):
+        """相邻正常情形：不读档从第0日16:00 直接快进，结果不受补算影响。"""
+        _, engine, _ = fresh()
+        engine.jump_to(2 * 1440 + 12 * 60)
+        self.assertEqual(engine.states["bbq"].restock_count, 1)
+        self.assertEqual(engine.states["tea"].restock_count, 1)
+        self.assertEqual(engine.states["bbq"].inventory, 40)
+        self.assertEqual(engine.states["tea"].inventory, 30)
+
 
     def test_full_day_open_close_sequence(self):
         """一天从开店前快进到次日同刻，逐次记录每个摊位的开闭顺序。"""
@@ -158,6 +249,18 @@ class ObjectiveAndCopy(unittest.TestCase):
         self.assertEqual(base.states["tea"].restock_count, 2)
         self.assertEqual(alt.states["tea"].restock_count, 3)
         self.assertNotEqual(signature(base), signature(alt))
+
+    def test_scenario_copy_after_reload_at_open(self):
+        """练习场景在开门时读档后，补货次数与不读档一致。"""
+        raw, _, engine, objective, meta = load(COPY)
+        engine.replay_to(17 * 60)
+        reloaded = roundtrip(engine, objective, meta, raw)
+        reloaded.jump_to(3 * 1440)
+        _, _, reference, _, _ = load(COPY)
+        reference.jump_to(3 * 1440)
+        self.assertEqual(signature(reloaded), signature(reference))
+        # 副本无暴雨，茶饮三晚全开，读档不应吞掉任何一晚的补货
+        self.assertEqual(reloaded.states["tea"].restock_count, 3)
 
     def test_save_round_trip(self):
         import json

@@ -22,6 +22,10 @@ class StallState:
     settle_count: int = 0        # 结算次数：与闭店同刻，一晚至多 +1
     sold_total: int = 0
     last_restock_day: int = -2
+    # 当前营业场次的身份：营业日（开店铺所属的地方日）与绝对开店时刻。
+    # 读档时据此补算缺失的 OPEN 事件，无需依赖已清空的账本。
+    open_day: int = None
+    open_at: int = None
 
 
 @dataclass
@@ -47,6 +51,20 @@ class Engine:
         if not self.visits:
             self.visits = {s.id: 0 for s in self.model.stalls}
 
+    def is_applied(self, event: MarketEvent) -> bool:
+        """该事件是否已经生效过（按营业轮次去重）。
+
+        身份由（营业日，摊位）联合锁定：同一摊位的同一营业日只开一次、
+        只闭一次补一次货。闭店日可能落在营业日次日（跨午夜），但身份仍
+        以营业日为准，因此不会因跨日重复计数，也不会吞掉次日合法的补货。
+        """
+        state = self.states.get(event.stall_id)
+        if state is None:
+            return False
+        if event.kind == OPEN:
+            return state.open_day == event.day
+        return state.last_restock_day >= event.day
+
     # ---- 销售模型 -----------------------------------------------------
     def _sales_during(self, stall_id: str, open_at: int, close_at: int) -> int:
         """营业区间内卖出的数量：每小时 1 件，受库存上限约束。
@@ -61,20 +79,26 @@ class Engine:
         self.ledger.append(entry)
 
     # ---- 单事件应用 ---------------------------------------------------
-    def _apply_event(self, event: MarketEvent, sales_hint: int = None):
+    def _apply_event(self, event: MarketEvent, sales_hint: int = None, dedupe: bool = False):
         stall = self.model.stall(event.stall_id)
         state = self.states[event.stall_id]
+        if dedupe and self.is_applied(event):
+            return False
         if event.kind == OPEN:
             state.is_open = True
+            state.open_day = event.day
+            state.open_at = event.at
             self._log(LedgerEntry(event.at, stall.id, OPEN,
                                   f"{stall.name} 开店", state.inventory))
-            return
+            return True
         # CLOSE：闭市与补货发生在同一时刻，随后立即结算这一晚
         sold = sales_hint if sales_hint is not None else self._sales_during(
-            stall.id, event.at - self._open_started_at(stall.id), event.at)
+            stall.id, self._session_cfg_start(state, event), event.at)
         state.inventory = max(0, state.inventory - sold)
         state.sold_total += sold
         state.is_open = False
+        state.open_day = None
+        state.open_at = None
         state.restock_count += 1
         state.inventory = min(stall.capacity, state.inventory + stall.restock_qty)
         state.last_restock_day = event.day
@@ -83,12 +107,14 @@ class Engine:
             event.at, stall.id, CLOSE,
             f"{stall.name} 闭店：售出{sold}件，补货{stall.restock_qty}件，第{state.settle_count}次结算",
             state.inventory))
+        return True
 
-    def _open_started_at(self, stall_id: str) -> int:
-        for entry in reversed(self.ledger):
-            if entry.stall_id == stall_id and entry.kind == OPEN:
-                return entry.at
-        raise RuntimeError(f"摊位 {stall_id} 没有开店记录却收到闭店事件")
+    def _session_cfg_start(self, state: StallState, event: MarketEvent) -> int:
+        """该闭店事件对应场次的开店时刻：优先用当前场次记录，其次从配置推算。"""
+        if state.open_at is not None and state.open_day == event.day:
+            return state.open_at
+        stall = self.model.stall(event.stall_id)
+        return stall.session_on(event.day).open_abs
 
     # ---- 路径 A：逐时推进（事件重放） --------------------------------
     def advance_hour(self) -> int:
@@ -98,6 +124,7 @@ class Engine:
         """一小时一小时地走到 target，逐段应用事件，返回本段事件。"""
         if target < self.now:
             raise ValueError("逐时推进不能倒退时间")
+        self._reconcile_open_sessions()
         applied = []
         while self.now < target:
             seg_end = min(self.now + MINUTES_PER_HOUR, target)
@@ -109,25 +136,56 @@ class Engine:
         applied = []
         for event in self.model.events_between(t0, t1):
             if event.kind == CLOSE:
-                sold = self._sales_during(event.stall_id, self._open_started_at(event.stall_id), event.at)
-                self._apply_event(event, sales_hint=sold)
+                sold = self._sales_during(
+                    event.stall_id, self._session_cfg_start(self.states[event.stall_id], event), event.at)
+                if self._apply_event(event, sales_hint=sold, dedupe=True):
+                    applied.append(event)
             else:
-                self._apply_event(event)
-            applied.append(event)
+                if self._apply_event(event, dedupe=True):
+                    applied.append(event)
         return applied
+
+    def _reconcile_open_sessions(self):
+        """从存档快照补算缺失的开店事件。
+
+        存档只记录 is_open，而不记录当前场次的营业日，账本重置后下一次
+        闭店便无从得知营业起点。重建规则：若某摊位快照处于营业中，但
+        没有营业日身份，则用模型在该时刻的营业场次补回 (营业日, 开店时刻)。
+        适用范围：仅当该时刻确实存在覆盖 now 的未取消场次时才成立；
+        无场次可考的孤儿开门状态保持原样，交由账本校验暴露。
+        """
+        open_now = self.model.open_sessions_at(self.now)
+        for sid, state in self.states.items():
+            if not state.is_open:
+                state.open_day = None
+                state.open_at = None
+                continue
+            if state.open_day is not None and state.open_at is not None:
+                continue
+            session = open_now.get(sid)
+            if session is not None:
+                state.open_day = session.day
+                state.open_at = session.open_abs
+                self._log(LedgerEntry(session.open_abs, sid, OPEN,
+                                      f"{self.model.stall(sid).name} 开店（读档补算）",
+                                      state.inventory))
 
     # ---- 路径 B：直接跳到目标状态 -------------------------------------
     def jump_to(self, target: int) -> list:
         """一次性重放 (now, target] 内的全部事件，直接落到目标状态。"""
         if target < self.now:
             raise ValueError("跳转不能倒退时间")
-        applied = self.model.events_between(self.now, target)
-        for event in applied:
+        self._reconcile_open_sessions()
+        applied = []
+        for event in self.model.events_between(self.now, target):
             if event.kind == CLOSE:
-                sold = self._sales_during(event.stall_id, self._open_started_at(event.stall_id), event.at)
-                self._apply_event(event, sales_hint=sold)
+                sold = self._sales_during(
+                    event.stall_id, self._session_cfg_start(self.states[event.stall_id], event), event.at)
+                if self._apply_event(event, sales_hint=sold, dedupe=True):
+                    applied.append(event)
             else:
-                self._apply_event(event)
+                if self._apply_event(event, dedupe=True):
+                    applied.append(event)
         self.now = target
         return applied
 

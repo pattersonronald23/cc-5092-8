@@ -44,6 +44,9 @@ def load(path: str) -> tuple:
             restock_count=int(st["restock_count"]),
             settle_count=int(st["settle_count"]),
             sold_total=int(st.get("sold_total", 0)),
+            last_restock_day=int(st.get("last_restock_day", -2)),
+            open_day=None if st.get("open_day") is None else int(st["open_day"]),
+            open_at=None if st.get("open_at") is None else int(st["open_at"]),
         )
         engine.visits[sid] = int(st.get("visits", 0))
     objective = Objective(
@@ -66,6 +69,9 @@ def save(path: str, raw: dict, engine: Engine, objective: Objective, meta: dict)
                 "restock_count": st.restock_count,
                 "settle_count": st.settle_count,
                 "sold_total": st.sold_total,
+                "last_restock_day": st.last_restock_day,
+                "open_day": st.open_day,
+                "open_at": st.open_at,
                 "visits": engine.visits[sid],
             }
             for sid, st in engine.states.items()
