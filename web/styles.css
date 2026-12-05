@@ -1,0 +1,150 @@
+:root {
+  --night: #141b2d;
+  --night-2: #1f2a44;
+  --gold: #f2b134;
+  --tea: #4fb0c6;
+  --ok: #5cbf7a;
+  --closed: #c96464;
+  --text: #eef2f8;
+  --muted: #9fb0c8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  background: linear-gradient(160deg, var(--night) 0%, #0c1120 100%);
+  color: var(--text);
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 18px 28px;
+  border-bottom: 1px solid #2a3856;
+}
+
+h1 { margin: 0; font-size: 24px; }
+h1 small { color: var(--gold); font-size: 14px; margin-left: 10px; }
+h2 { font-size: 17px; margin: 0 0 14px; color: var(--gold); }
+h3 { margin: 6px 0; }
+
+.clock-readout { text-align: right; }
+#clock-label { font-size: 20px; font-variant-numeric: tabular-nums; }
+.open-now { color: var(--muted); font-size: 13px; margin-left: 8px; }
+
+main {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 18px;
+  padding: 22px 28px;
+}
+
+.card {
+  background: rgba(31, 42, 68, 0.85);
+  border: 1px solid #2a3856;
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+
+.world-clock { grid-column: 1 / -1; }
+
+.sun-track {
+  position: relative;
+  height: 70px;
+  border-radius: 12px;
+  margin-bottom: 8px;
+  background: linear-gradient(90deg, #20304f 0%, #3a4a6e 45%, #6d6338 70%, #20304f 100%);
+  overflow: hidden;
+}
+
+.daylight-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 0%;
+  background: rgba(242, 177, 52, 0.18);
+}
+
+.sun {
+  position: absolute;
+  top: 14px;
+  left: 0%;
+  font-size: 30px;
+  transform: translateX(-50%);
+  transition: left 0.15s linear;
+  filter: drop-shadow(0 0 8px var(--gold));
+}
+
+input[type="range"] { width: 100%; accent-color: var(--gold); }
+
+.day-switch { display: flex; gap: 8px; margin: 6px 0 4px; }
+.day-switch button { padding: 4px 12px; font-size: 12px; }
+
+.drag-hint { color: var(--muted); font-size: 14px; margin: 6px 0 14px; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px; }
+
+button {
+  background: var(--night-2);
+  color: var(--text);
+  border: 1px solid #3b4d72;
+  border-radius: 9px;
+  padding: 9px 14px;
+  font-size: 14px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--gold); color: var(--gold); }
+button.save { border-color: var(--ok); }
+button.save:hover { color: var(--ok); }
+
+.equivalence-note { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+
+.stall-grid { display: grid; gap: 12px; }
+
+.stall {
+  border: 1px solid #324365;
+  border-radius: 12px;
+  padding: 14px;
+  background: rgba(20, 27, 45, 0.7);
+}
+.stall.open { border-color: var(--ok); }
+.stall.closed { border-color: var(--closed); }
+
+.stall-head { display: flex; justify-content: space-between; align-items: center; }
+.stall-name { font-size: 16px; font-weight: 600; }
+.badge { font-size: 12px; padding: 2px 9px; border-radius: 999px; }
+.badge.open { background: rgba(92, 191, 122, 0.18); color: var(--ok); }
+.badge.closed { background: rgba(201, 100, 100, 0.18); color: var(--closed); }
+
+.stall-meta { color: var(--muted); font-size: 13px; margin: 8px 0; }
+.stall-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 14px; font-size: 13px; }
+.stall-stats b { font-variant-numeric: tabular-nums; }
+.stall button { margin-top: 10px; width: 100%; }
+
+.progress-bar {
+  height: 12px;
+  background: var(--night);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 10px 0;
+}
+#obj-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--tea), var(--gold));
+  transition: width 0.3s ease;
+}
+
+#obj-count { font-size: 14px; }
+#obj-interpret { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+#obj-interpret li { margin: 4px 0; }
+
+.ledger { margin: 0; padding-left: 20px; font-size: 13px; max-height: 320px; overflow: auto; }
+.ledger li { margin: 3px 0; font-variant-numeric: tabular-nums; }
+.ledger .OPEN { color: var(--ok); }
+.ledger .CLOSE { color: var(--gold); }
+
+.flash { animation: flash 0.6s ease; }
+@keyframes flash { 0% { background: rgba(242, 177, 52, 0.35); } 100% { background: transparent; } }

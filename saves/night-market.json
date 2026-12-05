@@ -1,0 +1,66 @@
+{
+  "meta": {
+    "name": "夜市街口",
+    "version": 1,
+    "note": "打开本存档即可从第0日 16:00 开始经营夜市"
+  },
+  "stalls": [
+    {
+      "id": "bbq",
+      "name": "阿强烧烤",
+      "open": "18:00",
+      "close": "02:00",
+      "capacity": 40,
+      "restock_qty": 20
+    },
+    {
+      "id": "tea",
+      "name": "街角茶饮",
+      "open": "17:00",
+      "close": "24:00",
+      "capacity": 30,
+      "restock_qty": 15
+    },
+    {
+      "id": "noodle",
+      "name": "老张面摊",
+      "open": "11:00",
+      "close": "14:00",
+      "capacity": 20,
+      "restock_qty": 10
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "storm-night-1",
+      "reason": "第1日夜市暴雨停市",
+      "start_day": 1,
+      "start_time": "16:00",
+      "end_day": 2,
+      "end_time": "04:00",
+      "stall_ids": []
+    },
+    {
+      "id": "noodle-rest-day",
+      "reason": "老张面摊第2日轮休",
+      "start_day": 2,
+      "start_time": "10:00",
+      "end_day": 2,
+      "end_time": "15:00",
+      "stall_ids": ["noodle"]
+    }
+  ],
+  "objective": {
+    "title": "街口不打烊挑战",
+    "description": "让三个摊位累计完成 12 次闭店补货。例外闭市的晚上不计入进度。",
+    "target_restock": 12
+  },
+  "state": {
+    "now": 960,
+    "stalls": {
+      "bbq": {"inventory": 40, "is_open": false, "restock_count": 0, "settle_count": 0, "sold_total": 0, "visits": 0},
+      "tea": {"inventory": 30, "is_open": false, "restock_count": 0, "settle_count": 0, "sold_total": 0, "visits": 0},
+      "noodle": {"inventory": 20, "is_open": false, "restock_count": 0, "settle_count": 0, "sold_total": 0, "visits": 0}
+    }
+  }
+}

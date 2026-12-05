@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>夜市街口 · 昼夜营业</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>夜市街口 <small id="save-name"></small></h1>
+  <div class="clock-readout">
+    <span id="clock-label">—</span>
+    <span id="open-now" class="open-now"></span>
+  </div>
+</header>
+
+<main>
+  <section class="card world-clock">
+    <h2>世界时钟（拖动日照进度）</h2>
+    <div class="sun-track">
+      <div id="sun" class="sun">☀</div>
+      <div id="daylight-fill" class="daylight-fill"></div>
+    </div>
+    <input id="daylight" type="range" min="0" max="1439" value="960" step="1">
+    <div class="day-switch">
+      <button id="prev-day" type="button">前一天</button>
+      <button id="next-day" type="button">后一天</button>
+    </div>
+    <div class="drag-hint">
+      拖动预览时刻：<b id="drag-label">—</b>
+      <span id="drag-open" class="open-now"></span>
+    </div>
+    <div class="controls">
+      <button data-action="hour">逐时推进 +1h（事件重放）</button>
+      <button data-action="replay">快进 6h（按事件重放）</button>
+      <button data-action="jump">跳到滑块时刻（直接跳目标状态）</button>
+      <button data-action="save" class="save">写回存档</button>
+    </div>
+    <p class="equivalence-note">两种快进共用同一份事件序列：跨过例外闭市与次日开市后，库存与开门状态完全一致。</p>
+  </section>
+
+  <section class="card">
+    <h2>摊位</h2>
+    <div id="stalls" class="stall-grid"></div>
+  </section>
+
+  <section class="card objective">
+    <h2>局内目标</h2>
+    <h3 id="obj-title"></h3>
+    <p id="obj-desc"></p>
+    <div class="progress-bar"><div id="obj-fill"></div></div>
+    <p id="obj-count"></p>
+    <ul id="obj-interpret"></ul>
+  </section>
+
+  <section class="card">
+    <h2>开闭账本（最近 30 条）</h2>
+    <ol id="ledger" class="ledger"></ol>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

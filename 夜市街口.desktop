@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=夜市街口 · 昼夜营业
+Comment=打开夜市街口存档，在世界时钟下经营昼夜营业
+Exec=python3 -m nightmarket.webapp --save saves/night-market.json
+Path=/workspace
+Terminal=true
+Categories=Game;Simulation;
